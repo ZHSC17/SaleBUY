@@ -1030,9 +1030,7 @@ async function waitUntilFilled(keyword,index,price) {
                                 }
                                 return result
                             }
-                            let openOrder = await GetOpenOrder();
-                            let openCount = await CancelOpenOrder(openOrder)
-                            window.MY_logToPanel("查询取消订单详情中... " + openCount);
+                            window.MY_logToPanel("查询取消订单详情中... ");
                             await new Promise(r => setTimeout(r, pollInterval));
                         }
                     }
