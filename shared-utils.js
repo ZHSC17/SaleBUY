@@ -730,8 +730,16 @@ async function GetOpenOrder() {
 
             if (json.success) {
                 let orderList = json.data;
-                window.MY_logToPanel('[📨 获取委托订单成功] ' + orderList.length);
-                return orderList;
+                let symbolOrderLit = []
+                for(let i =0 ;i<orderList.length;i++)
+                {
+                    if(orderList[i].symbol == window.symbol)
+                    {
+                        symbolOrderLit.push(orderList[i])
+                    }
+                }
+                window.MY_logToPanel('[📨 获取委托订单成功] ' + symbolOrderLit.length);
+                return symbolOrderLit;
             } else {
                 if(count >= 3)
                 {
@@ -754,16 +762,11 @@ async function GetOpenOrder() {
 
 // 获取委托订单
 async function CancelOpenOrder(orderList) {
-    let count = 0 ;
     for(let i =0 ;i<orderList.length;i++)
     {
-        if(orderList[i].symbol == window.symbol)
-        {
-            await CancelOrder(orderList[i].orderId);
-            count ++;
-        }
+        await CancelOrder(orderList[i].orderId);
     }
-    return  count;
+    return  orderList.length;
 }
 
 // 发送订单请求
@@ -800,13 +803,8 @@ async function placeOrder(payload) {
                     window.playBase64();
                 }
                 let orderList = await GetOpenOrder();
-                for(let i =0 ;i<orderList.length;i++)
-                {
-                    if(orderList[i].symbol == window.symbol)
-                    {
-                        return true;
-                    }
-                }
+                if(orderList.length != 0)
+                    return true;
                 window.MY_logToPanel("❌ 下单失败: " + json.message + JSON.stringify(payload));
             }
         } catch (err) {
@@ -815,13 +813,8 @@ async function placeOrder(payload) {
                 window.playBase64();
             }
             let orderList = await GetOpenOrder();
-            for(let i =0 ;i<orderList.length;i++)
-            {
-                if(orderList[i].symbol == window.symbol)
-                {
-                    return true;
-                }
-            }
+            if(orderList.length != 0)
+                return true;
             window.MY_logToPanel("⚠️ placeOrder请求异常: " + err.message);
         }
         count++;
@@ -880,7 +873,7 @@ async function BuyOrderCreate(count)
         return null;
 
     let buyAmount = roundTo2AndTrimZeros(buyPrice * count, window.tradeDecimal , true);
-    await window.MY_placeOrder({
+    await window.placeOrder({
         baseAsset: window.baseAsset,
         quoteAsset,
         side: "BUY",
@@ -987,30 +980,10 @@ async function waitUntilFilled(keyword,index,price) {
     const start = Date.now();
     while (isCircle) {
         try{
-            let orderState = await GetOrderHistory(orderid);
-            if(orderState != null && orderState.status == "FILLED")
-            {
-                if(orderState.origQty == orderState.executedQty)
-                {
-                    window.MY_logToPanel(`第 ${index} 轮交易🎯 检测到成交: ` + keyword);
-                    let result = {
-                        state : true,
-                        executedQty :orderState.executedQty,
-                        cumQuote :orderState.cumQuote
-                    }
-                    return result;
-                }
-            }
-            if(orderState != null && orderState.status == "CANCELED")
-            {
-                let result = {
-                    state : false,
-                    executedQty :orderState.executedQty,
-                    cumQuote :orderState.cumQuote
-                }
-                window.MY_logToPanel('[📨 订单长时间未成交，已取消]');
-                return result
-            }
+            let orderList = await GetOpenOrder();
+            if(orderList.length == 0)
+                return true;
+
             if(Date.now() - start > window.MY_TradWaitTime * 1000)
             {
                 const cancelResult = await window.MY_CancelOrder();
@@ -1020,30 +993,16 @@ async function waitUntilFilled(keyword,index,price) {
                     {
                         while(isCircle)
                         {
-                            let orderState = await GetOrderHistory(orderid);
-                            if(orderState != null && orderState.status == "CANCELED")
-                            {
-                                let result = {
-                                    state : false,
-                                    executedQty :orderState.executedQty,
-                                    cumQuote :orderState.cumQuote
-                                }
-                                return result
-                            }
-                            let openOrder = await GetOpenOrder();
-                            let openCount = await CancelOpenOrder(openOrder)
-                            window.MY_logToPanel("查询取消订单详情中... " + openCount);
+                            let orderList = await GetOpenOrder();
+                            if(orderList.length == 0)
+                                return true;
                             await new Promise(r => setTimeout(r, pollInterval));
                         }
                     }
                 }
                 else
                 {
-                    await CancelOrder();
-                    let result = {
-                        state : null
-                    }
-                    return result;
+                    return false;
                 }
             }
         }
@@ -1055,10 +1014,7 @@ async function waitUntilFilled(keyword,index,price) {
 
     }
     await CancelOrder();
-    let result = {
-        state : null
-    }
-    return result;
+    return false;
 }
     // 循环交易主逻辑
 async function startTradingCycle(times = 10) {
@@ -1082,7 +1038,7 @@ async function startTradingCycle(times = 10) {
     }
 
     isCircle = true;
-    await SaleCoinFromWallet(true);  //检查之前交易是否有未卖出币
+    await SaleCoin(0);  //检查之前交易是否有未卖出币
     isCircle = true;
 
     totalBuy = parseFloat(localStorage.getItem('totalBuyValue'+ MYcoinName) || '0');
@@ -1164,7 +1120,16 @@ async function startTradingCycle(times = 10) {
 }
 
 async function BuyCoin(i) {
-    let buyPrice = await window.MY_BuyOrderCreate(window.MY_PerTradeNumber);
+
+
+    //"free": "0.009288",
+    //     "freeze": "0",
+    //     "locked": "0",
+    //     "withdrawing": "0",
+    //     "amount": "0.009288",
+    //     "valuation": "0.0006311"
+
+    let buyPrice = await BuyOrderCreate(window.MY_PerTradeNumber);
     if(buyPrice == null)
     {
         return null;
@@ -1173,25 +1138,28 @@ async function BuyCoin(i) {
     let myquantity = window.MY_PerTradeNumber
     let nowTradBuyNumber = 0;
     let nowTradBuyQuantity = 0;
-    if(result.state != null)
+
+    if(result)
     {
-        nowTradBuyNumber += parseFloat(result.cumQuote);
-        nowTradBuyQuantity += parseFloat(result.executedQty);
+        let coinData = await GetAlphaRemaining();
+        nowTradBuyNumber += parseFloat(coinData.valuation);
+        nowTradBuyQuantity += parseFloat(coinData.amount);
     }
-    while((result.state == null || nowTradBuyNumber <= 1) && isCircle)    //只要买入在1U以上，部分成交，也直接卖出，不等待全部成交
+    while((result ==false || nowTradBuyNumber <= 1) && isCircle)    //只要买入在1U以上，部分成交，也直接卖出，不等待全部成交
     {
         await new Promise(r => setTimeout(r, pollInterval));
-        const executedQty = parseFloat(result.executedQty);
-        myquantity = window.MY_roundTo6AndTrimZeros(myquantity - executedQty);
-        buyPrice = await window.MY_BuyOrderCreate(myquantity);
+        let needBuyQuantity = roundTo2AndTrimZeros(myquantity - nowTradBuyQuantity , 2);
+        buyPrice = await window.MY_BuyOrderCreate(needBuyQuantity);
         if(buyPrice == null)
         {
             break;
         }
         result = await waitUntilFilled("买单" , i ,buyPrice)
-        if(result.state != null)
-        {   nowTradBuyNumber += parseFloat(result.cumQuote);
-            nowTradBuyQuantity += parseFloat(result.executedQty);
+        if(result)
+        {   
+            let coinData = await GetAlphaRemaining();
+            nowTradBuyNumber += parseFloat(coinData.valuation);
+            nowTradBuyQuantity += parseFloat(coinData.amount);
         }
     }
     return {
@@ -1200,90 +1168,39 @@ async function BuyCoin(i) {
     }
 }
 
-async function SaleCoin(i , saleNumber) {
+async function SaleCoin(i) {
     let nowTradSaleNumber = 0;
 
-    let sellPrice = await window.MY_SellOrderCreate(saleNumber);
-
-    let result = await waitUntilFilled("卖单" , i ,sellPrice)
-    let myquantity = saleNumber
-    if(result.state != null)
-    {
-        nowTradSaleNumber += parseFloat(result.cumQuote);
-    }
-    while(result.state == false && isCircle)
-    {
-        await new Promise(r => setTimeout(r, pollInterval));
-        const executedQty = parseFloat(result.executedQty);
-        myquantity = window.MY_roundTo6AndTrimZeros(myquantity - executedQty);
-        sellPrice = await window.MY_SellOrderCreate(myquantity);
-        if(sellPrice == null)
-        {
-            result.state = true;
-            continue;
-        }
-        result = await waitUntilFilled("卖单" , i ,sellPrice)
-        if(result.state != null)
-        {
-            nowTradSaleNumber += parseFloat(result.cumQuote);
-        }
-    }
-    return (nowTradSaleNumber * 0.9999).toFixed(6);
-}
-
-async function SaleCoinFromWallet(showTip = true) {
-    let nowTradSaleNumber = 0;
     let coinData = await GetAlphaRemaining();
     if(coinData == null)
     {
-        if(showTip)
-            logToPanel("已卖出:" + 0);
-        else
-            logToPanel("账户alpha信息获取失败:" + coinData);
-        return 0;
-    }
-    let saleNumber = roundTo2AndTrimZeros(coinData.amount , 2);
-    if(coinData.valuation < 0.2)
-    {
-        if(showTip)
-            logToPanel("已卖出:" + 0);
-        else
-            logToPanel("账户alpha币价值小于0.1:" + coinData.valuation);
+        logToPanel("钱包没有获取到当前币，无法卖出！");
         return 0;
     }
 
-    let sellPrice = await window.MY_SellOrderCreate(saleNumber);
 
-    let result = await waitUntilFilled("Alpha限价卖单已成交" , 0 ,sellPrice)
-    let myquantity = saleNumber
-    if(result.state != null)
-        nowTradSaleNumber += parseFloat(result.cumQuote);
-    while(result.state == false)
+    while(coinData.valuation >= 1 && isCircle)
     {
-        await new Promise(r => setTimeout(r, pollInterval));
-        coinData = await GetAlphaRemaining();
-        if(coinData.valuation < 0.2)
-        {
-            logToPanel("已卖出:" + nowTradSaleNumber);
-            isCircle = false;
-            return;
-        }
+        let startAmount = parseFloat(coinData.amount);
         saleNumber = roundTo2AndTrimZeros(coinData.amount , 2);
-        sellPrice = await window.MY_SellOrderCreate(saleNumber);
+
+        let sellPrice = await window.MY_SellOrderCreate(saleNumber);
         if(sellPrice == null)
         {
-            return null;
+            break;
         }
-        result = await waitUntilFilled("Alpha限价卖单已成交" , 0 ,sellPrice)
-        if(result.state != null)
-            nowTradSaleNumber += parseFloat(result.cumQuote);
-    }
-    if(showTip)
-    {
-        logToPanel("已卖出:" + nowTradSaleNumber);
-        isCircle = false;
-    }
+    
+        let result = await waitUntilFilled("卖单" , i ,sellPrice)
 
+        if(result)
+        {
+            coinData = await GetAlphaRemaining();
+            nowTradSaleNumber += (startAmount - parseFloat(coinData.amount)) * parseFloat(sellPrice);
+        }
+
+        await new Promise(r => setTimeout(r, pollInterval));
+    }
+    logToPanel("已全部卖出!" + nowTradSaleNumber);
     return (nowTradSaleNumber * 0.9999).toFixed(6);
 }
 
@@ -1654,7 +1571,7 @@ async function CreateUI() {
     saleCoin.style.borderRadius = '8px';
     saleCoin.onclick = () => {
         isCircle = true;
-        SaleCoinFromWallet(true);
+        SaleCoin(0);
                              }
 
     saleCoin.style.display = "none";
