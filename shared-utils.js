@@ -937,7 +937,7 @@ async function GetOrderHistory(orderid) {
         try {
             const endTime = Date.now();
             const startTime = endTime - 20 * 60 * 1000; // 前20分钟
-            const url = `https://www.binance.com/bapi/defi/v1/private/alpha-trade/order/get-order-history-web?page=1&rows=10&orderStatus=FILLED,PARTIALLY_FILLED,EXPIRED,CANCELED,REJECTED&startTime=${startTime}&endTime=${endTime}`;
+            const url = `https://www.binance.com/bapi/defi/v1/private/alpha-trade/order/get-order-history-web?page=1&rows=5&orderStatus=FILLED,PARTIALLY_FILLED,EXPIRED,CANCELED,REJECTED&startTime=${startTime}&endTime=${endTime}&baseAsset=${window.baseAsset}`;
 
             // 给 fetch 加超时
             const controller = new AbortController();
@@ -1008,6 +1008,7 @@ async function waitUntilFilled(keyword,index,price) {
                     executedQty :orderState.executedQty,
                     cumQuote :orderState.cumQuote
                 }
+                window.MY_logToPanel('[📨 订单长时间未成交，已取消]');
                 return result
             }
             if(Date.now() - start > window.MY_TradWaitTime * 1000)
@@ -1017,7 +1018,7 @@ async function waitUntilFilled(keyword,index,price) {
                 {
                     if(cancelResult)
                     {
-                        while(true)
+                        while(isCircle)
                         {
                             let orderState = await GetOrderHistory(orderid);
                             if(orderState != null && orderState.status == "CANCELED")
@@ -1029,6 +1030,10 @@ async function waitUntilFilled(keyword,index,price) {
                                 }
                                 return result
                             }
+                            let openOrder = await GetOpenOrder();
+                            let openCount = await CancelOpenOrder(openOrder)
+                            window.MY_logToPanel("查询取消订单详情中... " + openCount);
+                            await new Promise(r => setTimeout(r, pollInterval));
                         }
                     }
                 }
@@ -1671,7 +1676,7 @@ async function CreateUI() {
     }
     LoopUpdateHistoryData(btn,saleCoin);
   //initTradeChart();
-    logToPanel("UI创建完成 版本V1.1.5");
+    logToPanel("UI创建完成 版本V1.1.6");
 }
 
 var isLoadHistory = false;
